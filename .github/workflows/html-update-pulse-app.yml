@@ -4,6 +4,13 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: write
+
+concurrency:
+  group: html-update-main
+  cancel-in-progress: false
+
 jobs:
   wait-for-asset:
     name: Wait for APK Upload and Update HTML
@@ -26,7 +33,9 @@ jobs:
 
       # Step 2: Checkout the repository
       - name: Checkout Repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
       # Step 3: Continue with the existing APK check and update HTML
       - name: Wait for APK Asset and Update HTML
@@ -48,6 +57,10 @@ jobs:
             exit 1
           fi
 
+          # Start from the latest main before changing the HTML file.
+          git fetch --prune origin main
+          git checkout -B main origin/main
+
           # Checkout repository and update HTML as in your existing code
           FILE="apps/pulse/index.html"
           echo "Updating $FILE with APK URL: $APK_URL"
@@ -57,11 +70,25 @@ jobs:
       # Step 4: Commit and Push Changes
       - name: Commit and Push Changes
         env:
-          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}$ ]]; then
+            echo "Unsupported release tag format"
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
 
           git add apps/pulse/index.html
-          git commit -m "Update APK link in index.html for release ${{ github.event.release.tag_name }}"
-          git push "https://${PAT_TOKEN}@github.com/${{ github.repository }}.git" HEAD:main
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit \
+            -m "Update Pulse APK link in index.html" \
+            -m "Release tag: ${RELEASE_TAG}"
+          git push origin HEAD:main
