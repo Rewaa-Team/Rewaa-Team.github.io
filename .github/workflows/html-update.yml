@@ -7,6 +7,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: html-update-main
+  cancel-in-progress: false
+
 jobs:
   wait-for-asset:
     name: Wait for APK Upload and Update HTML
